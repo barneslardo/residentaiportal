@@ -151,8 +151,7 @@ def ensure_scopes(okta: Okta, as_id: str, dry: bool) -> None:
 
 def ensure_claims(okta: Okta, as_id: str, dry: bool) -> None:
     """
-    resident_email and resident_entitlement on the access token, plus groups on
-    the ID token (the portal reads its personas from the ID token).
+    resident_email and resident_entitlement on the access token.
 
     The portal keys authorization off the operator's identity, so a bearer token
     that carries neither claim cannot be mapped to a household — MCP calls would
@@ -177,20 +176,6 @@ def ensure_claims(okta: Okta, as_id: str, dry: bool) -> None:
             "name": "resident_entitlement",
             "status": "ACTIVE",
             "claimType": "RESOURCE",
-            "valueType": "GROUPS",
-            "value": GROUP_REGEX,
-            "group_filter_type": "REGEX",
-            "conditions": {"scopes": []},
-            "alwaysIncludeInToken": True,
-        },
-        # The portal signs in through THIS custom AS, so the app-level groups_claim
-        # (org AS only) never reaches its ID token. Without this claim the portal
-        # falls back to the Management API with OKTA_API_TOKEN, and when that token
-        # dies every user looks groupless (2026-11-13 outage).
-        {
-            "name": "groups",
-            "status": "ACTIVE",
-            "claimType": "IDENTITY",
             "valueType": "GROUPS",
             "value": GROUP_REGEX,
             "group_filter_type": "REGEX",
