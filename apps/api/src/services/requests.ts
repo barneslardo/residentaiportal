@@ -127,11 +127,24 @@ export async function listServiceRequests(
     ...(input.category ? { category: input.category } : {}),
   };
 
-  const requests = await prisma.serviceRequest.findMany({
-    where,
-    orderBy: [{ status: "asc" }, { openedAt: "desc" }],
-    take: Math.min(input.limit ?? 25, 100),
+  // Unfinished work first. Ordering by the status text put "closed" above "open",
+  // so a long history pushed open requests off the end of the list.
+  const limit = Math.min(input.limit ?? 25, 100);
+  const finished = ["closed", "duplicate"];
+  const active = await prisma.serviceRequest.findMany({
+    where: { AND: [where, { status: { notIn: finished } }] },
+    orderBy: { openedAt: "desc" },
+    take: limit,
   });
+  const done =
+    active.length < limit
+      ? await prisma.serviceRequest.findMany({
+          where: { AND: [where, { status: { in: finished } }] },
+          orderBy: { openedAt: "desc" },
+          take: limit - active.length,
+        })
+      : [];
+  const requests = [...active, ...done];
   return {
     scope: wantsAll && canSeeAll ? "all" : "mine",
     count: requests.length,

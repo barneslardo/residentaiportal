@@ -188,6 +188,7 @@ node scripts/try-tool.mjs --list
 node scripts/try-tool.mjs --email dana.whitfield@riverbend.example \
      --groups "Riverbend Residents" get_assistance_cases      # → refusal + why
 bash scripts/db.sh seed        # reset the demo dataset
+node scripts/add-311-tickets.mjs  # refill the 311 queue with open tickets, keeping all other data
 pnpm logs                      # pm2 logs
 ```
 

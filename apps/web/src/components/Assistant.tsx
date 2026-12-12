@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, type AgentStatus, type ChatReply, type Me, type ToolTrace } from "../api";
+import { Badge } from "./Chrome";
 import { Markdown } from "./Markdown";
 
 type Turn = {
@@ -102,6 +103,8 @@ export function Assistant({ me, onDataChanged }: { me: Me; onDataChanged: () => 
         },
       ]);
       setLastDelegation(reply.data.delegation);
+      // A chat that got its token outdates an earlier failed probe.
+      setProbe((p) => (p && !p.hop2?.ok ? null : p));
       if (reply.data.toolTrace.some((t) => t.allowed)) onDataChanged();
     } catch (err) {
       const message =
@@ -248,6 +251,50 @@ export function Assistant({ me, onDataChanged }: { me: Me; onDataChanged: () => 
   );
 }
 
+type HopState = "idle" | "ready" | "ok" | "fail";
+
+const HOP_TONE = { idle: "grey", ready: "navy", ok: "green", fail: "red" } as const;
+
+/** One link in the token chain. State is carried by icon, wording and color together. */
+function Hop({
+  step,
+  title,
+  state,
+  label,
+  children,
+}: {
+  step: number;
+  title: string;
+  state: HopState;
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className={`hop ${state}`}>
+      <span className="hop-mark" aria-hidden="true">
+        {state === "ok" ? (
+          <svg viewBox="0 0 16 16">
+            <path d="M3.5 8.5l3 3 6-7" />
+          </svg>
+        ) : state === "fail" ? (
+          <svg viewBox="0 0 16 16">
+            <path d="M4.5 4.5l7 7m0-7l-7 7" />
+          </svg>
+        ) : (
+          step
+        )}
+      </span>
+      <div className="hop-body">
+        <div className="hop-head">
+          <strong>{title}</strong>
+          <Badge tone={HOP_TONE[state]}>{label}</Badge>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 function TrustPanel({
   me,
   status,
@@ -261,6 +308,14 @@ function TrustPanel({
   probe: Record<string, { ok: boolean; error?: string; scope?: string }> | null;
   onProbe: () => void;
 }) {
+  // Step 2 is only "ready" until an exchange has really happened, by chat or probe.
+  const jagState: HopState = probe?.hop1
+    ? probe.hop1.ok ? "ok" : "fail"
+    : delegation ? "ok" : status?.agentExchangeEnabled ? "ready" : "idle";
+  const tokenState: HopState = probe?.hop2?.ok
+    ? "ok"
+    : probe?.hop2?.error ? "fail" : probe?.hop1?.ok === false ? "idle" : delegation ? "ok" : "idle";
+
   return (
     <div className="trust-body">
       <div className="trust-section">
@@ -281,44 +336,47 @@ function TrustPanel({
 
       <div className="trust-section">
         <h4>Token chain</h4>
-        <div className="hop">
-          <span className={`hop-dot ${status?.hasIdToken ? "ok" : "fail"}`} />
-          <div>
-            <strong>1 · Human sign-in</strong>
-            <div className="tiny">
-              OIDC authorization code + PKCE against the Okta org. Produces the id_token that proves
-              who is asking.
-            </div>
-            <div className="tiny">
-              {status?.idTokenExpiresAt
-                ? `id_token valid until ${new Date(status.idTokenExpiresAt).toLocaleTimeString()}`
-                : "no id_token on this session"}
-            </div>
+        <Hop
+          step={1}
+          title="Human sign-in"
+          state={status?.hasIdToken ? "ok" : "fail"}
+          label={status?.hasIdToken ? "Signed in" : "No id_token"}
+        >
+          <div className="tiny">
+            OIDC authorization code + PKCE against the Okta org. Produces the id_token that proves who
+            is asking.
           </div>
-        </div>
-        <div className="hop">
-          <span className={`hop-dot ${probe?.hop1?.ok ?? status?.agentExchangeEnabled ? "ok" : ""}`} />
-          <div>
-            <strong>2 · ID-JAG exchange</strong>
-            <div className="tiny">
-              The agent registration presents the id_token and its own private_key_jwt to get a
-              cross-app assertion addressed to the municipal authorization server.
-            </div>
-            {probe?.hop1?.error && <div className="tiny" style={{ color: "var(--red)" }}>{probe.hop1.error}</div>}
+          <div className="tiny">
+            {status?.idTokenExpiresAt
+              ? `id_token valid until ${new Date(status.idTokenExpiresAt).toLocaleTimeString()}`
+              : "no id_token on this session"}
           </div>
-        </div>
-        <div className="hop">
-          <span className={`hop-dot ${probe?.hop2?.ok ? "ok" : delegation ? "ok" : ""}`} />
-          <div>
-            <strong>3 · Delegated access token</strong>
-            <div className="tiny">
-              The assertion is exchanged for a scoped access token. This is what every tool call
-              carries — it expires with the session and cannot be widened.
-            </div>
-            {probe?.hop2?.scope && <div className="tiny">granted: {probe.hop2.scope}</div>}
-            {probe?.hop2?.error && <div className="tiny" style={{ color: "var(--red)" }}>{probe.hop2.error}</div>}
+        </Hop>
+        <Hop
+          step={2}
+          title="ID-JAG exchange"
+          state={jagState}
+          label={{ idle: "Not configured", ready: "Ready", ok: "Exchanged", fail: "Failed" }[jagState]}
+        >
+          <div className="tiny">
+            The agent registration presents the id_token and its own private_key_jwt to get a cross-app
+            assertion addressed to the municipal authorization server.
           </div>
-        </div>
+          {probe?.hop1?.error && <div className="tiny hop-error">{probe.hop1.error}</div>}
+        </Hop>
+        <Hop
+          step={3}
+          title="Delegated access token"
+          state={tokenState}
+          label={{ idle: "Not issued yet", ready: "Ready", ok: "Token received", fail: "Failed" }[tokenState]}
+        >
+          <div className="tiny">
+            The assertion is exchanged for a scoped access token. This is what every tool call carries —
+            it expires with the session and cannot be widened.
+          </div>
+          {probe?.hop2?.scope && <div className="tiny">granted: {probe.hop2.scope}</div>}
+          {probe?.hop2?.error && <div className="tiny hop-error">{probe.hop2.error}</div>}
+        </Hop>
         <button className="secondary small" style={{ marginTop: 10 }} onClick={onProbe}>
           Run delegation probe
         </button>
