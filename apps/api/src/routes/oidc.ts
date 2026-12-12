@@ -9,7 +9,7 @@ import {
   isAgentExchangeEnabled,
 } from "../lib/agent-token-exchange.js";
 import { ensureFreshIdToken, idTokenExpiresAt, isIdTokenExpired } from "../lib/session-id-token.js";
-import { buildAuthUrl, exchangeCode, isOidcEnabled, makePkce, resolveOidcGroups, verifyIdToken } from "../lib/oidc.js";
+import { buildAuthUrl, exchangeCode, extractGroupsFromClaims, isOidcEnabled, makePkce, verifyIdToken } from "../lib/oidc.js";
 import { sessionUserFromIdentity } from "../lib/auth-user.js";
 import { upsertUserFromIdentity } from "../lib/user-provision.js";
 
@@ -67,7 +67,7 @@ oidcRouter.get("/callback", async (req, res) => {
       null;
     if (!email?.includes("@")) throw new Error("OIDC token is missing an email claim");
 
-    const groups = await resolveOidcGroups(payload);
+    const groups = extractGroupsFromClaims(payload);
     if (!primaryPersona(groups)) {
       return loginRedirect(
         res,

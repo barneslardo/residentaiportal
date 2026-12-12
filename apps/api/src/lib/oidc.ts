@@ -1,7 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { config } from "../config.js";
-import { listOktaUserGroupNames } from "./okta-client.js";
 
 function base64url(buf: Buffer): string {
   return buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -149,6 +148,10 @@ export async function verifyIdToken(idToken: string, expectedNonce: string) {
   return payload;
 }
 
+/**
+ * Groups come only from the id_token. If nobody can sign in, check the portal
+ * app's Groups claim in Okta (Authentication → Token claims) before anything else.
+ */
 export function extractGroupsFromClaims(payload: Record<string, unknown>): string[] {
   const candidates = [
     payload.groups,
@@ -162,30 +165,4 @@ export function extractGroupsFromClaims(payload: Record<string, unknown>): strin
     else if (typeof raw === "string" && raw.trim()) out.add(raw.trim());
   }
   return [...out];
-}
-
-/**
- * Groups from the id_token, falling back to the Management API.
- *
- * The fallback matters because a missing `groups` claim looks identical to "this
- * user has no entitlements" — and would silently downgrade a City Administrator
- * to a bare resident.
- */
-export async function resolveOidcGroups(payload: Record<string, unknown>): Promise<string[]> {
-  const fromClaims = extractGroupsFromClaims(payload);
-  if (fromClaims.length) return fromClaims;
-
-  const sub = typeof payload.sub === "string" ? payload.sub : null;
-  if (sub && config.okta.managementEnabled) {
-    try {
-      const fromApi = await listOktaUserGroupNames(sub);
-      if (fromApi.length) {
-        console.log(`[oidc] groups claim missing; resolved ${fromApi.length} group(s) via Okta API`);
-        return fromApi;
-      }
-    } catch (err) {
-      console.warn("[oidc] Okta group lookup failed:", err instanceof Error ? err.message : err);
-    }
-  }
-  return [];
 }

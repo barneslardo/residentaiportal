@@ -33,7 +33,6 @@ function resolveKeyPath(raw: string, fallback: string): string {
 }
 
 const oktaOrgUrl = resolveOktaOrgUrl();
-const oktaApiToken = optional("OKTA_API_TOKEN").trim().replace(/^SSWS\s+/i, "");
 
 const oidcClientId = optional("OKTA_OIDC_CLIENT_ID");
 const oidcRedirectUri =
@@ -88,9 +87,6 @@ export const config = {
 
   okta: {
     orgUrl: oktaOrgUrl,
-    apiToken: oktaApiToken,
-    /** Management API is optional — used only to backfill a missing groups claim. */
-    managementEnabled: Boolean(oktaApiToken && oktaOrgUrl),
   },
 
   /** Human sign-in (authorization code + PKCE). */
